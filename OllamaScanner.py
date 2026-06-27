@@ -1069,6 +1069,18 @@ def run_demo(ip: str, port: int, action: str, model: str = None,
             "error": f"/api/show failed ({detail}) and no /api/tags fallback"}
 
 
+def get_system_prompt(ip: str, port: int, model: str, timeout: float = 4.0) -> dict:
+    """
+    Read-only: fetch a model's full system prompt via POST /api/show and return
+    just the `system` field. Parses server-side so a large license/Modelfile
+    can't truncate the JSON (unlike the 6000-char demo body).
+    """
+    show = http_post_json(ip, port, "/api/show", {"name": model}, timeout)
+    if not show:
+        return {"ok": False, "error": "no response from /api/show (model unknown or unreachable?)"}
+    return {"ok": True, "model": model, "system": show.get("system") or ""}
+
+
 # ---------------------------------------------------------------------------
 # Active operations (prompt / chat / pull). These CHANGE STATE or consume
 # compute on the target — for authorized testing / impact demonstration only.
@@ -2035,6 +2047,32 @@ async function saveDef(btn) {
   setTimeout(() => { btn.innerHTML = orig; btn.disabled = false; }, 1400);
 }
 
+// Fetch /api/show and dump the model's full system prompt inline (read-only).
+async function viewSysPrompt(btn) {
+  const { host, port, model } = btn.dataset;
+  const pid = (host + "_" + port).replace(/[^a-z0-9]/gi, "_");
+  const out = document.getElementById("pull_" + pid);
+  const orig = btn.innerHTML; btn.disabled = true; btn.textContent = "…";
+  if (out) out.innerHTML = "";
+  try {
+    const res = await fetch(`/api/sysprompt?ip=${encodeURIComponent(host)}&port=${encodeURIComponent(port)}` +
+      `&model=${encodeURIComponent(model)}`);
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || "request failed");
+    const sys = data.system || "";
+    if (out) {
+      out.innerHTML = sys
+        ? `<div class="demo-meta">System prompt — ${esc(model)} (${sys.length} chars)</div>
+           <pre class="demo-resp"><button class="copybtn" onclick="copyDemo(this)">copy</button>${esc(sys)}</pre>`
+        : `<div class="prog-sub">No system prompt returned for ${esc(model)}.</div>`;
+    }
+  } catch (e) {
+    if (out) out.innerHTML = `<div class="demo-err">Dump failed for ${esc(model)}: ${esc(e.message)}</div>`;
+  }
+  btn.innerHTML = orig; btn.disabled = false;
+}
+
 async function pullSSE(host, port, model, out) {
   out.innerHTML = `<div class="demo-req">$ POST /api/pull (${esc(model)})</div>
     <div class="bar"><i style="width:0%"></i></div>
@@ -2311,6 +2349,7 @@ function ollamaBody(svc) {
         <td class="nowrap">
           <button class="minibtn" ${d} onclick="saveDef(this)" title="Download Modelfile + system prompt">&#8595; def</button>
           ${m.blob_digest ? `<button class="minibtn" data-host="${esc(host)}" data-port="${esc(port)}" data-digest="${esc(m.blob_digest)}" data-model="${esc(m.name)}" onclick="checkExfil(this)" title="Can the weight blob be downloaded?">&#9888; exfil?</button>` : ""}
+          ${m.has_system_prompt === true ? `<button class="minibtn" ${d} onclick="viewSysPrompt(this)" title="Dump the model's full system prompt">&#9776; prompt</button>` : ""}
         </td>
       </tr>`;
     }
@@ -2667,6 +2706,8 @@ class Handler(BaseHTTPRequestHandler):
             self._handle_range_stream(qs)
         elif parsed.path == "/api/demo":
             self._handle_demo(qs)
+        elif parsed.path == "/api/sysprompt":
+            self._handle_sysprompt(qs)
         elif parsed.path == "/api/pull/stream":
             self._handle_pull_stream(qs)
         elif parsed.path == "/api/services":
@@ -2939,6 +2980,24 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"ok": False, "error": "port must be a number"})
             return
         self._json(run_demo(ip, port, action, model, self.demo_timeout))
+
+    def _handle_sysprompt(self, qs):
+        """Read-only: dump a model's full system prompt via /api/show."""
+        ip = (qs.get("ip", [""])[0]).strip()
+        model = (qs.get("model", [""])[0]).strip()
+        if not ip or not model:
+            self._json({"ok": False, "error": "ip and model required"})
+            return
+        try:
+            socket.getaddrinfo(ip, None)
+        except socket.gaierror:
+            self._json({"ok": False, "error": f"cannot resolve host: {ip}"})
+            return
+        try:
+            port = self._get_port(qs)
+        except ValueError:
+            port = OLLAMA_PORT
+        self._json(get_system_prompt(ip, port, model, self.demo_timeout))
 
     def _handle_range_stream(self, qs):
         """Server-Sent Events: stream sweep/detect progress to the browser."""
