@@ -903,7 +903,7 @@ def _nmap_sweep_stream(target_range: str, port: int, timeout: float):
 
 
 def iter_range_scan(target_range: str, port: int, timeout: float,
-                    use_nmap: bool = True):
+                    use_nmap: bool = False):
     """
     Streaming range scan: a generator that yields progress event dicts and,
     last, a {"event":"done","result":<scan>} event with the full result.
@@ -1840,7 +1840,7 @@ PAGE = r"""<!DOCTYPE html>
   <div class="card">
     <div class="tabs">
       <div class="tab active" data-mode="host">Single host</div>
-      <div class="tab" data-mode="range">Range sweep (nmap)</div>
+      <div class="tab" data-mode="range">Range sweep</div>
       <div class="tab" data-mode="services">LLM services</div>
     </div>
 
@@ -1859,9 +1859,10 @@ PAGE = r"""<!DOCTYPE html>
     </form>
 
     <div class="check" id="nmapRow" style="display:none;margin-top:12px;">
-      <input type="checkbox" id="useNmap" checked>
+      <input type="checkbox" id="useNmap">
       <label for="useNmap" style="text-transform:none;letter-spacing:0;">
-        Use nmap (uncheck to force the built-in TCP sweep)
+        Use nmap (faster on large ranges; the built-in TCP sweep is the
+        default and is more reliable on Windows / for the local host)
       </label>
     </div>
 
@@ -3006,7 +3007,7 @@ class Handler(BaseHTTPRequestHandler):
             port = self._get_port(qs)
         except ValueError:
             port = OLLAMA_PORT
-        use_nmap = (qs.get("nmap", ["1"])[0]) != "0"
+        use_nmap = (qs.get("nmap", ["0"])[0]) == "1"
 
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")

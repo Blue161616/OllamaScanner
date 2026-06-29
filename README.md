@@ -26,9 +26,11 @@ intend to expose it.
   (system-prompt / no-guardrails / uncensored / engine tags), colour-coded
   findings with attack paths & runnable demos, and the **Interact (active)**
   panel.
-- **Range sweep (nmap)** — enter a CIDR/range (e.g. `192.168.1.0/24`); finds
-  hosts with the port open with a live progress bar, then runs Ollama detection
-  on each. A checkbox forces the built-in TCP sweep instead of nmap.
+- **Range sweep** — enter a CIDR/range (e.g. `192.168.1.0/24`); finds hosts
+  with the port open with a live progress bar, then runs Ollama detection on
+  each. Uses the built-in threaded TCP-connect sweep by default (reliable on
+  Windows and for the scanning host itself); a checkbox opts into nmap, which
+  is faster on large ranges.
 - **LLM services** — probes the host across common LLM-service ports.
 
 Top-bar controls: **View JSON**, **Export report** (Markdown), an **HTTPS/TLS**
@@ -47,10 +49,12 @@ checkbox and an **Authorization header** field for proxied instances.
   `CVE-2024-37032` (Probllama RCE), `CVE-2024-39719/39720/39721/39722`.
 
 ### Range sweep
-- Uses **nmap** when available (`nmap -p 11434 --open -Pn -T4`), parsing
-  greppable output for hosts with the port open.
-- Falls back to a **built-in threaded TCP sweep** when nmap is missing or with
-  `--no-nmap`. Accepts CIDR or a single host.
+- Uses a **built-in threaded TCP-connect sweep** by default — the same path a
+  browser/attacker takes, so it has no Npcap quirks and reliably sees the
+  scanning host's own IP. Accepts CIDR or a single host.
+- **nmap** is an opt-in (`nmap -p 11434 --open -Pn -T4`, greppable parsing),
+  useful for speed on large ranges. Note: on Windows nmap can report the local
+  host's own LAN IP as `filtered`, so the built-in sweep is preferred there.
 - Every host found with the port open is then run through full Ollama
   detection, so you get versions, models, and findings per host.
 
